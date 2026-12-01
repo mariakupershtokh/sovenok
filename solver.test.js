@@ -484,6 +484,57 @@ test("zero-horizontal even-row boards require V at least a", () => {
     }
 });
 
+test("zero-vertical quotas obey the transposed two-column band bounds", () => {
+  // Transposing swaps H with V, so the zero-horizontal bounds also apply to
+  // V = 0. These quotas used to pass every arithmetic check although no route
+  // exists; full enumeration of the king graph confirms the rejection.
+  for (const [columns, rows, quota] of [
+    [4, 4, { H: 2, D: 13, V: 0 }],
+    [4, 4, { H: 8, D: 7, V: 0 }],
+    [4, 5, { H: 3, D: 16, V: 0 }],
+    [4, 5, { H: 11, D: 8, V: 0 }],
+    [4, 6, { H: 2, D: 21, V: 0 }],
+    [4, 6, { H: 4, D: 19, V: 0 }],
+    [4, 6, { H: 10, D: 13, V: 0 }],
+    [4, 7, { H: 3, D: 24, V: 0 }],
+    [4, 7, { H: 13, D: 14, V: 0 }],
+  ]) {
+    const result = validateDimensions(columns, rows, quota);
+    assert.equal(result.valid, false, `${columns}x${rows} ${JSON.stringify(quota)}`);
+    assert.equal(result.quota.V, 0);
+  }
+  assert.match(
+    validateDimensions(4, 4, { H: 2, D: 13, V: 0 }).message,
+    /H ≥ b = 4/,
+  );
+  assert.match(
+    validateDimensions(4, 4, { H: 8, D: 7, V: 0 }).message,
+    /D ≥.*= 9/,
+  );
+
+  // Transposes of the known zero-horizontal routes must stay accepted.
+  for (const [columns, rows, quota] of [
+    [4, 5, { H: 5, D: 14, V: 0 }],
+    [4, 6, { H: 6, D: 17, V: 0 }],
+    [4, 6, { H: 8, D: 15, V: 0 }],
+    [8, 4, { H: 6, D: 25, V: 0 }],
+    [8, 4, { H: 16, D: 15, V: 0 }],
+    [6, 4, { H: 4, D: 19, V: 0 }],
+    [6, 4, { H: 8, D: 15, V: 0 }],
+    [6, 4, { H: 14, D: 9, V: 0 }],
+  ]) {
+    const result = validateDimensions(columns, rows, quota);
+    assert.equal(result.valid, true, `${columns}x${rows} ${JSON.stringify(quota)}`);
+    const solved = solveBoard(columns, rows, { ratio: quota, timeLimitMs: 3000 });
+    if (solved.status === "solved")
+      assert.equal(
+        verifyRoute(columns, rows, solved.path, solved.quota).valid,
+        true,
+        `${columns}x${rows} ${JSON.stringify(quota)}`,
+      );
+  }
+});
+
 test("zero-horizontal vertical minimum follows the two-row pass cases", () => {
   // k = 1 (b = 2): only the pass to the opposite edge is possible, so the
   // quota V = a, D = a − 1 is forced.

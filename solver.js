@@ -117,6 +117,16 @@ export function validateDimensions(
       return fail(`При H = 0 и чётном b доска состоит из b/2 полос по две строки. В полосе между столбцами s и t нужно |s − t| + 1 вертикальных ходов, а соседние полосы соединяются диагональю со сдвигом на один столбец. Поэтому для финиша в верхнем правом углу необходимо V ≥ a = ${columns}. Задано V = ${quota.V}.`);
     if (quota.V === 0 && quota.D < (rows - 1) * columns / 2)
       return fail(`При V = 0 для финиша в верхнем правом углу необходимо D ≥ (b − 1) × a / 2 = ${(rows - 1) * columns / 2}.`);
+    // Transposing the board swaps H with V and a with b, so the zero-horizontal
+    // bounds above also apply to V = 0. Making them explicit closes quotas that
+    // used to pass every arithmetic check although no route exists.
+    if (quota.V === 0 && columns % 4 === 0) {
+      const required = (rows - 1) * (columns / 2 + 1);
+      if (quota.D < required)
+        return fail(`При V = 0 и a = ${columns} (a кратно 4) для финиша в верхнем правом углу необходимо D ≥ (b − 1) × (a/2 + 1) = ${required}. Задано D = ${quota.D}.`);
+    }
+    if (quota.V === 0 && columns % 2 === 0 && quota.H < rows)
+      return fail(`При V = 0 и чётном a доска состоит из a/2 полос по два столбца. В полосе между строками s и t нужно |s − t| + 1 горизонтальных ходов, а соседние полосы соединяются диагональю со сдвигом на одну строку. Поэтому для финиша в верхнем правом углу необходимо H ≥ b = ${rows}. Задано H = ${quota.H}.`);
     // On a 3×3 board the first orthogonal move determines the rest of the
     // path: it must pass the top-left corner and the bottom row, so only the
     // two 1:3 layouts can finish in the top-right corner. Exhaustive search
