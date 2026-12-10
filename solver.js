@@ -166,6 +166,59 @@ export function validateDimensions(
     return fail(`Если H + D = a − 1 = ${columns - 1}, все переходы между столбцами должны быть горизонтальными: каждый столбец проходится одним вертикальным проходом от края до края, и диагональный вход попадает в клетку, с которой весь столбец обойти нельзя. Задано D = ${quota.D} при H + D = ${quota.H + quota.D}.`);
   if (columns >= 3 && quota.V + quota.D === rows - 1 && quota.D > 0)
     return fail(`Если V + D = b − 1 = ${rows - 1}, все переходы между строками должны быть вертикальными: каждая строка проходится одним горизонтальным проходом от края до края, и диагональный вход попадает в клетку, с которой всю строку обойти нельзя. Задано D = ${quota.D} при V + D = ${quota.V + quota.D}.`);
+  const topRight = finish.x === columns - 1 && finish.y === rows - 1;
+  // On a two-column board every horizontal cut between rows is crossed an
+  // odd number of times. Only two vertical and two diagonal edges cross a
+  // cut, so its crossing count is 1 or 3. If p cuts are crossed by exactly
+  // one diagonal, then p ≤ min(D, 2(b − 1) − D) and V differs from b − 1 by
+  // at most p. This closes every two-column quota the other checks miss.
+  if (topRight && columns === 2) {
+    const cuts = rows - 1;
+    const room = Math.min(quota.D, 2 * cuts - quota.D);
+    if (Math.abs(quota.V - cuts) > room)
+      return fail(`На доске из двух столбцов каждая перегородка между строками пересекается нечётное число раз, а не больше трёх. Если p перегородок пересечены ровно одной диагональю, то p ≤ min(D, 2(b − 1) − D) = ${room} и |V − (b − 1)| ≤ p. Задано V = ${quota.V} при b = ${rows}.`);
+  }
+  if (topRight && rows === 2) {
+    const cuts = columns - 1;
+    const room = Math.min(quota.D, 2 * cuts - quota.D);
+    if (Math.abs(quota.H - cuts) > room)
+      return fail(`На доске из двух строк каждая перегородка между столбцами пересекается нечётное число раз, а не больше трёх. Если p перегородок пересечены ровно одной диагональю, то p ≤ min(D, 2(a − 1) − D) = ${room} и |H − (a − 1)| ≤ p. Задано H = ${quota.H} при a = ${columns}.`);
+  }
+  // Split the route into maximal horizontal runs inside rows. There are
+  // V + D + 1 runs and thus 2(V + D + 1) run ends. In each row at least two
+  // of them sit in the edge columns, so at most 2(V + D + 1 − b) sit
+  // elsewhere. For a ≥ 3 every diagonal has at least one end in a non-edge
+  // column, and distinct diagonals use distinct run ends. Hence
+  // D ≤ 2(V + D + 1 − b), that is D + 2V ≥ 2(b − 1).
+  if (
+    topRight &&
+    columns >= 3 &&
+    quota.D + 2 * quota.V < 2 * (rows - 1)
+  )
+    return fail(`Горизонтальные пробеги по строкам дают оценку D + 2V ≥ 2(b − 1) = ${2 * (rows - 1)}. Задано D + 2V = ${quota.D + 2 * quota.V}.`);
+  // With exactly one downward step the row walk is monotone except for one
+  // excursion: some two adjacent rows are split into two horizontal runs
+  // each, every other row into one full-width run. There are at most four
+  // non-edge run ends, so D ≤ 4. Equality would use each of them on a
+  // different diagonal; following the chain of the four split runs then
+  // forces a diagonal from a non-edge end into a full-width row. That is
+  // only possible when a split touches the edge, which leaves just one
+  // non-edge end, a contradiction. Hence D ≤ 3. The transposed statement
+  // gives the same bound for exactly one left step.
+  if (
+    topRight &&
+    columns >= 3 &&
+    quota.V + quota.D === rows + 1 &&
+    quota.D > 3
+  )
+    return fail(`Ровно один спуск по строкам допускает не более трёх диагональных ходов. Задано D = ${quota.D} при V + D = b + 1 = ${rows + 1}.`);
+  if (
+    topRight &&
+    rows >= 3 &&
+    quota.H + quota.D === columns + 1 &&
+    quota.D > 3
+  )
+    return fail(`Ровно один возврат влево допускает не более трёх диагональных ходов. Задано D = ${quota.D} при H + D = a + 1 = ${columns + 1}.`);
   if (
     quota.H > (columns - 1) * rows ||
     quota.V > columns * (rows - 1) ||
@@ -670,7 +723,7 @@ export function solveCorner(
     columns,
     rows,
     result.quota,
-    Math.max(0, deadline - performance.now()),
+    deadline,
   );
   if (searched) {
     const checked = verifyRoute(columns, rows, searched, result.quota);
@@ -696,7 +749,8 @@ const moveKind = (a, b) => a.x === b.x ? "V" : a.y === b.y ? "H" : "D";
 // vertical distances to the finish must be covered by the matching move
 // types with matching parity, and the unvisited cells must stay connected.
 // A timeout is not an impossibility proof, so the caller keeps its honest
-// "not found" wording when the search does not finish in time.
+// "not found" wording when the search does not finish in time. The deadline
+// is an absolute performance.now() timestamp, like the other search helpers.
 function searchExactRoute(columns, rows, quota, deadline) {
   if (
     !Number.isSafeInteger(columns) ||

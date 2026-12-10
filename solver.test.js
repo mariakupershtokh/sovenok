@@ -928,6 +928,77 @@ test("equality H + D = a − 1 allows only horizontal column changes", () => {
   }
 });
 
+test("two-column cuts and row-run bounds reject only impossible top-right quotas", () => {
+  // Every cut between the rows of a two-column board is crossed an odd number
+  // of times, and at most three edges cross it. The resulting bound rejects
+  // quotas that pass every earlier check but have no route.
+  for (const [columns, rows, quota] of [
+    [2, 5, { H: 1, D: 0, V: 8 }],
+    [2, 6, { H: 0, D: 9, V: 2 }],
+    [2, 7, { H: 1, D: 2, V: 10 }],
+    [2, 10, { H: 0, D: 17, V: 2 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(validation.valid, false, `${columns}x${rows} ${JSON.stringify(quota)}`);
+    assert.match(validation.message, /двух столбцов/);
+    assert.match(validation.message, /перегородка/);
+  }
+  // The transposed two-row rules reject the mirrored quotas.
+  for (const [columns, rows, quota] of [
+    [6, 2, { H: 2, D: 9, V: 0 }],
+    [6, 2, { H: 8, D: 1, V: 2 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(validation.valid, false, `${columns}x${rows} ${JSON.stringify(quota)}`);
+    assert.match(validation.message, /двух строк/);
+  }
+
+  // With exactly one net downward step at most three moves can be diagonal.
+  const oneDown = validateDimensions(4, 7, { H: 19, D: 4, V: 4 });
+  assert.equal(oneDown.valid, false);
+  assert.match(oneDown.message, /один спуск/);
+  assert.match(oneDown.message, /D = 4/);
+  // The transposed statement bounds exactly one leftward step.
+  const oneLeft = validateDimensions(5, 4, { H: 2, D: 4, V: 13 });
+  assert.equal(oneLeft.valid, false);
+  assert.match(oneLeft.message, /возврат влево/);
+
+  // Horizontal runs in rows give D + 2V ≥ 2(b − 1) for three or more columns.
+  const runBound = validateDimensions(4, 6, { H: 16, D: 5, V: 2 });
+  assert.equal(runBound.valid, false);
+  assert.match(runBound.message, /D \+ 2V ≥ 2\(b − 1\) = 10/);
+
+  // None of the new bounds may reject a route found by the independent oracle.
+  for (let rows = 2; rows <= 8; rows++)
+    for (const key of exactQuotas(2, rows)) {
+      const [H, D, V] = key.split(",").map(Number);
+      assert.equal(
+        validateDimensions(2, rows, { H, D, V }).valid,
+        true,
+        `2x${rows}: ${key}`,
+      );
+    }
+  for (let columns = 2; columns <= 6; columns++)
+    for (const key of exactQuotas(columns, 2)) {
+      const [H, D, V] = key.split(",").map(Number);
+      assert.equal(
+        validateDimensions(columns, 2, { H, D, V }).valid,
+        true,
+        `${columns}x2: ${key}`,
+      );
+    }
+  for (const [columns, rows] of [[3, 6], [4, 4]]) {
+    for (const key of exactQuotas(columns, rows)) {
+      const [H, D, V] = key.split(",").map(Number);
+      assert.equal(
+        validateDimensions(columns, rows, { H, D, V }).valid,
+        true,
+        `${columns}x${rows}: ${key}`,
+      );
+    }
+  }
+});
+
 test("route enumeration lists traversals and counts the exact total", () => {
   const zigzag = enumerateCornerRoutes(3, 4, { ratio: { H: 6, D: 0, V: 5 } });
   assert.equal(zigzag.valid, true);
