@@ -1147,6 +1147,74 @@ test("seeds keep the template route first and add big-board variants", () => {
   assert.ok(enumeration.total >= enumeration.routes.length);
 });
 
+test("boundary parity and the equality case close the four-column gaps", () => {
+  // Lemma: with an even number of columns every street carries a column
+  // boundary or a diagonal, hence H + 2D >= a + b - 2.
+  for (const [columns, rows, quota] of [
+    [4, 6, { H: 4, D: 1, V: 18 }],
+    [4, 7, { H: 3, D: 2, V: 22 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(validation.valid, false, `${columns}x${rows}`);
+    assert.match(validation.message, /H \+ 2D ≥ a \+ b − 2/);
+  }
+  // Transposed: with an even number of rows, V + 2D >= a + b - 2.
+  for (const [columns, rows, quota] of [
+    [6, 4, { H: 18, D: 1, V: 4 }],
+    [7, 4, { H: 22, D: 2, V: 3 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(validation.valid, false, `${columns}x${rows}`);
+    assert.match(validation.message, /V \+ 2D ≥ a \+ b − 2/);
+  }
+  // Equality case of the run bound on a 4-column board: only the row snake
+  // (D = 0, V = b - 1) can realize it.
+  const equality = validateDimensions(4, 7, { H: 17, D: 8, V: 2 });
+  assert.equal(equality.valid, false);
+  assert.match(equality.message, /D \+ 2V = 2\(b − 1\) = 12/);
+  assert.equal(
+    validateDimensions(7, 4, { H: 2, D: 8, V: 17 }).valid,
+    false,
+    "transposed equality case",
+  );
+
+  // The snake keeps the equality and stays legal; so do the real quotas that
+  // sit exactly on the new bounds (checked against the full enumeration).
+  for (const rows of [1, 3, 5, 7]) {
+    const snake = { H: 3 * rows, D: 0, V: rows - 1 };
+    assert.equal(validateDimensions(4, rows, snake).valid, true, `4x${rows}`);
+  }
+  for (const columns of [1, 3, 5, 7]) {
+    const snake = { H: columns - 1, D: 0, V: 3 * columns };
+    assert.equal(
+      validateDimensions(columns, 4, snake).valid,
+      true,
+      `${columns}x4`,
+    );
+  }
+  for (const [columns, rows, quota] of [
+    [4, 5, { H: 11, D: 0, V: 8 }],
+    [4, 5, { H: 3, D: 2, V: 14 }],
+    [4, 5, { H: 7, D: 0, V: 12 }],
+    [4, 6, { H: 2, D: 3, V: 18 }],
+    [4, 6, { H: 16, D: 1, V: 6 }],
+    [4, 6, { H: 6, D: 1, V: 16 }],
+    [4, 7, { H: 9, D: 0, V: 18 }],
+    [4, 7, { H: 5, D: 2, V: 20 }],
+    [4, 7, { H: 21, D: 0, V: 6 }],
+    [6, 4, { H: 16, D: 1, V: 6 }],
+    [6, 4, { H: 18, D: 3, V: 2 }],
+    [6, 4, { H: 6, D: 1, V: 16 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(
+      validation.valid,
+      true,
+      `${columns}x${rows}: ${JSON.stringify(quota)}`,
+    );
+  }
+});
+
 test("every offered board has at least one verified border finish", () => {
   // Board choice (still available through the solver) enters each board through
   // its finish list, so a board may only be offered when at least one border

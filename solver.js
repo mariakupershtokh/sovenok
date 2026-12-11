@@ -219,6 +219,41 @@ export function validateDimensions(
     quota.D > 3
   )
     return fail(`Ровно один возврат влево допускает не более трёх диагональных ходов. Задано D = ${quota.D} при H + D = a + 1 = ${columns + 1}.`);
+  // Boundary parity: with an even number of columns, every street between
+  // rows is crossed an odd number of times. Column c crosses street k
+  // vertically iff its vertical-run boundary is NOT on that street, so
+  // v_k = a - beta_k with sum(beta) = H + D + 1 - a. Oddness of c_k forces
+  // beta_k + d_k odd on every street, hence b - 1 <= H + 2D + 1 - a.
+  if (
+    topRight &&
+    columns % 2 === 0 &&
+    quota.H + 2 * quota.D < columns + rows - 2
+  )
+    return fail(`При чётном a каждая из b − 1 улиц между строками пересекается нечётное число раз. Столбец пересекает улицу k вертикальным ходом ровно тогда, когда граница между его вертикальными пробегами лежит не на этой улице: v_k = a − β_k, где β_k — число столбцов с границей на улице k, а Σβ_k = H + D + 1 − a. Нечётность пересечений при чётном a требует на каждой улице либо границы столбца, либо диагонали, откуда b − 1 ≤ H + 2D + 1 − a и H + 2D ≥ a + b − 2 = ${columns + rows - 2}. Задано H + 2D = ${quota.H + 2 * quota.D}.`);
+  if (
+    topRight &&
+    rows % 2 === 0 &&
+    quota.V + 2 * quota.D < columns + rows - 2
+  )
+    return fail(`При чётном b каждая из a − 1 улиц между столбцами пересекается нечётное число раз. Строка пересекает улицу j горизонтальным ходом ровно тогда, когда граница между её горизонтальными пробегами лежит не на этой улице: h_j = b − β_j, где β_j — число строк с границей на улице j, а Σβ_j = V + D + 1 − b. Нечётность пересечений при чётном b требует на каждой улице либо границы строки, либо диагонали, откуда a − 1 ≤ V + 2D + 1 − b и V + 2D ≥ a + b − 2 = ${columns + rows - 2}. Задано V + 2D = ${quota.V + 2 * quota.D}.`);
+  // Equality case of the run bound (D + 2V = 2(b - 1), a = 4): every
+  // diagonal joins an edge column to its neighbour, V-moves stay in the edge
+  // columns, and rows are full or split as [0,1]|[2,3]. Half-chain coverage
+  // is then possible only for the row snake D = 0, V = b - 1.
+  if (
+    topRight &&
+    columns === 4 &&
+    quota.D + 2 * quota.V === 2 * (rows - 1) &&
+    !(quota.D === 0 && quota.V === rows - 1)
+  )
+    return fail(`Равенство D + 2V = 2(b − 1) = ${2 * (rows - 1)} превращает оценку горизонтальных пробегов в точную: каждая диагональ одним концом стоит в крайнем столбце, V-ходы лежат в крайних столбцах, а каждая строка либо полная, либо разрезана ровно как [0,1]|[2,3]. Путь переключается между левой половиной (столбцы 0,1) и правой (2,3) только в полных строках, и интервалы строк левых и правых цепочек покрывают доску лишь при D = 0 и V = b − 1 — змейка по строкам. Задано D = ${quota.D}, V = ${quota.V}.`);
+  if (
+    topRight &&
+    rows === 4 &&
+    quota.D + 2 * quota.H === 2 * (columns - 1) &&
+    !(quota.D === 0 && quota.H === columns - 1)
+  )
+    return fail(`Равенство D + 2H = 2(a − 1) = ${2 * (columns - 1)} превращает оценку вертикальных пробегов в точную: каждая диагональ одним концом стоит в крайней строке, H-ходы лежат в крайних строках, а каждый столбец либо полный, либо разрезан ровно как [0,1]|[2,3]. Путь переключается между нижней половиной (строки 0,1) и верхней (2,3) только в полных столбцах, и интервалы столбцов нижних и верхних цепочек покрывают доску лишь при D = 0 и H = a − 1 — змейка по столбцам. Задано D = ${quota.D}, H = ${quota.H}.`);
   if (
     quota.H > (columns - 1) * rows ||
     quota.V > columns * (rows - 1) ||
