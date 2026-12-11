@@ -388,9 +388,11 @@ function updateRouteNav() {
     : `≥${routeNav.total}`;
   $("route-counter").textContent =
     `Обход ${routeNav.index + 1} из ${total}`;
-  $("route-prev").disabled = routeNav.index === 0;
-  $("route-next").disabled =
-    routeNav.index === routeNav.routes.length - 1;
+  // The list is circular: arrows stay active whenever there is more than one
+  // traversal, and both wrap around after the ends.
+  const single = routeNav.routes.length < 2;
+  $("route-prev").disabled = single;
+  $("route-next").disabled = single;
 }
 
 function showRoute(index) {
@@ -401,6 +403,13 @@ function showRoute(index) {
   drawBoard();
   setStep(solution.path.length - 1);
   updateRouteNav();
+}
+
+// Circular step between traversals: the next one after the last is the first.
+function stepRoute(shift) {
+  if (!routeNav || routeNav.routes.length < 2) return;
+  const count = routeNav.routes.length;
+  showRoute((routeNav.index + shift + count) % count);
 }
 
 // Flip-through is offered for any board with at least one traversal. The
@@ -842,13 +851,8 @@ $("show-numbers").addEventListener("change", () =>
     ?.classList.toggle("hide-numbers", !$("show-numbers").checked),
 );
 $("play").addEventListener("click", startPlayback);
-$("route-prev").addEventListener("click", () => {
-  if (routeNav && routeNav.index > 0) showRoute(routeNav.index - 1);
-});
-$("route-next").addEventListener("click", () => {
-  if (routeNav && routeNav.index < routeNav.routes.length - 1)
-    showRoute(routeNav.index + 1);
-});
+$("route-prev").addEventListener("click", () => stepRoute(-1));
+$("route-next").addEventListener("click", () => stepRoute(1));
 $("rewind").addEventListener("click", () => {
   stopPlayback();
   setStep(0);
