@@ -1215,6 +1215,33 @@ test("boundary parity and the equality case close the four-column gaps", () => {
   }
 });
 
+test("two downs on a 4-column board force D <= 6", () => {
+  // The defect identity plus switch parity and interval coverage close
+  // 14 : 7 : 2 (and the transposed 2 : 7 : 14).
+  for (const [columns, rows, quota] of [
+    [4, 6, { H: 14, D: 7, V: 2 }],
+    [6, 4, { H: 2, D: 7, V: 14 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(validation.valid, false, `${columns}x${rows}`);
+    assert.match(validation.message, /диагоналей не больше шести/);
+  }
+  // Real quotas with two downs and five or fewer diagonals stay legal.
+  for (const [columns, rows, quota] of [
+    [4, 6, { H: 14, D: 5, V: 4 }],
+    [4, 6, { H: 14, D: 3, V: 6 }],
+    [6, 4, { H: 4, D: 5, V: 14 }],
+    [6, 4, { H: 6, D: 3, V: 14 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(
+      validation.valid,
+      true,
+      `${columns}x${rows}: ${JSON.stringify(quota)}`,
+    );
+  }
+});
+
 test("every offered board has at least one verified border finish", () => {
   // Board choice (still available through the solver) enters each board through
   // its finish list, so a board may only be offered when at least one border

@@ -254,6 +254,23 @@ export function validateDimensions(
     !(quota.D === 0 && quota.H === columns - 1)
   )
     return fail(`Равенство D + 2H = 2(a − 1) = ${2 * (columns - 1)} превращает оценку вертикальных пробегов в точную: каждая диагональ одним концом стоит в крайней строке, H-ходы лежат в крайних строках, а каждый столбец либо полный, либо разрезан ровно как [0,1]|[2,3]. Путь переключается между нижней половиной (строки 0,1) и верхней (2,3) только в полных столбцах, и интервалы столбцов нижних и верхних цепочек покрывают доску лишь при D = 0 и H = a − 1 — змейка по столбцам. Задано D = ${quota.D}, H = ${quota.H}.`);
+  // Two downs on a 4-column board force D <= 6: the defect identity gives at
+  // most one "defect" (an inner-inner diagonal or a singleton edge run), and
+  // both placements are rejected by switch parity and interval coverage.
+  if (
+    topRight &&
+    columns === 4 &&
+    quota.V + quota.D === rows + 3 &&
+    quota.D >= 7
+  )
+    return fail(`При a = 4 и ровно двух спусках (V + D = b + 3 = ${rows + 3}) диагоналей не больше шести. Подсчёт некрайних концов пробегов даёт 4t − D = (диагонали 1↔2) + 2·(V-ходы в столбцах 1,2) + (одноклеточные краевые пробеги), то есть не больше единицы при D ≥ 7; чётность переключений между половинами {0,1} и {2,3} запрещает вариант без дефекта, а покрытие строк интервалами — вариант с дефектом. Задано D = ${quota.D}.`);
+  if (
+    topRight &&
+    rows === 4 &&
+    quota.H + quota.D === columns + 3 &&
+    quota.D >= 7
+  )
+    return fail(`При b = 4 и ровно двух возвратах влево (H + D = a + 3 = ${columns + 3}) диагоналей не больше шести — транспонированный вариант предыдущего правила. Задано D = ${quota.D}.`);
   if (
     quota.H > (columns - 1) * rows ||
     quota.V > columns * (rows - 1) ||
