@@ -271,6 +271,23 @@ export function validateDimensions(
     quota.D >= 7
   )
     return fail(`При b = 4 и ровно двух возвратах влево (H + D = a + 3 = ${columns + 3}) диагоналей не больше шести — транспонированный вариант предыдущего правила. Задано D = ${quota.D}.`);
+  // Three downs on a 4-column board force D <= 9: with two defects (the
+  // defect identity) every switch layout fails — parity with one full row,
+  // or interval coverage that strands the right parts of middle rows.
+  if (
+    topRight &&
+    columns === 4 &&
+    quota.V + quota.D === rows + 5 &&
+    quota.D >= 10
+  )
+    return fail(`При a = 4 и ровно трёх спусках (V + D = b + 5 = ${rows + 5}) диагоналей не больше девяти. Тождество дефектов (пункт 20) даёт не более двух дефектов — диагоналей 1↔2, внутренних V-ходов или одноклеточных краевых пробегов; при таком бюджете переключений между половинами {0,1} и {2,3} не хватает (максимум три при двух диагоналях 1↔2 и одном полном пробеге), а варианты с одним переключением или с однотипными переключениями не покрывают правые части средних строк. Задано D = ${quota.D}.`);
+  if (
+    topRight &&
+    rows === 4 &&
+    quota.H + quota.D === columns + 5 &&
+    quota.D >= 10
+  )
+    return fail(`При b = 4 и ровно трёх возвратах влево (H + D = a + 5 = ${columns + 5}) диагоналей не больше девяти — транспонированный вариант предыдущего правила. Задано D = ${quota.D}.`);
   // Item 14: without diagonals the H : V layout law is exact and proven —
   // the return budget, the parity of returns and the streets bound close
   // every remaining diagonal-free gap.

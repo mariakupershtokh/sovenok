@@ -1242,6 +1242,35 @@ test("two downs on a 4-column board force D <= 6", () => {
   }
 });
 
+test("three downs on a 4-column board force D <= 9", () => {
+  // The same defect/switch/coverage framework closes 15 : 10 : 2 (and the
+  // transposed 2 : 10 : 15).
+  for (const [columns, rows, quota] of [
+    [4, 7, { H: 15, D: 10, V: 2 }],
+    [7, 4, { H: 2, D: 10, V: 15 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(validation.valid, false, `${columns}x${rows}`);
+    assert.match(validation.message, /диагоналей не больше девяти/);
+  }
+  // Real quotas with three downs and nine or fewer diagonals stay legal.
+  for (const [columns, rows, quota] of [
+    [4, 7, { H: 15, D: 2, V: 10 }],
+    [4, 7, { H: 15, D: 4, V: 8 }],
+    [4, 7, { H: 15, D: 6, V: 6 }],
+    [4, 7, { H: 15, D: 8, V: 4 }],
+    [7, 4, { H: 10, D: 2, V: 15 }],
+    [7, 4, { H: 8, D: 4, V: 15 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(
+      validation.valid,
+      true,
+      `${columns}x${rows}: ${JSON.stringify(quota)}`,
+    );
+  }
+});
+
 test("diagonal-free quotas obey the item 14 law", () => {
   // The proven H : V law (parity of returns, streets bound) closes every
   // remaining D = 0 false pass.
