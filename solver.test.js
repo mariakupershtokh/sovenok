@@ -1073,7 +1073,7 @@ test("route enumeration lists traversals and counts the exact total", () => {
   assert.ok(timedOut.routes.length <= 200);
   for (const path of timedOut.routes.slice(0, 5))
     assert.equal(
-      verifyRoute(9, 11, path, { H: 2, D: 4, V: 8 }).valid,
+      verifyRoute(9, 11, path, { H: 14, D: 28, V: 56 }).valid,
       true,
     );
 
@@ -1086,6 +1086,65 @@ test("route enumeration lists traversals and counts the exact total", () => {
   });
   assert.equal(enumerateCornerRoutes(3, 5, { ratio: null }).valid, false);
   assert.equal(enumerateCornerRoutes(0, 5, { ratio: { H: 1, D: 2, V: 4 } }).valid, false);
+});
+
+test("seeds keep the template route first and add big-board variants", () => {
+  const ratio = { H: 1, D: 2, V: 4 };
+  // Small board: the seed stays first and the exact total is unchanged.
+  const solved = solveBoard(3, 5, { ratio });
+  const plain = enumerateCornerRoutes(3, 5, { ratio });
+  const seeded = enumerateCornerRoutes(3, 5, { ratio, seeds: [solved.path] });
+  assert.equal(seeded.complete, true);
+  assert.equal(seeded.total, plain.total);
+  assert.equal(seeded.routes.length, plain.routes.length);
+  assert.deepEqual(seeded.routes[0], solved.path);
+  const unique = new Set(seeded.routes.map((path) => JSON.stringify(path)));
+  assert.equal(unique.size, seeded.routes.length);
+  for (const path of seeded.routes)
+    assert.equal(verifyRoute(3, 5, path, { H: 2, D: 4, V: 8 }).valid, true);
+
+  // The turned copy of the template (180° rotation plus reversal) preserves
+  // every move count and is among the variants.
+  const turned = solved.path
+    .slice()
+    .reverse()
+    .map(({ x, y }) => ({ x: 2 - x, y: 4 - y }));
+  assert.ok(
+    seeded.routes.some((path) => JSON.stringify(path) === JSON.stringify(turned)),
+    "turned template is listed",
+  );
+
+  // A storage cap truncates the list but not the exact total.
+  const capped = enumerateCornerRoutes(3, 5, {
+    ratio,
+    seeds: [solved.path],
+    limit: 5,
+  });
+  assert.equal(capped.complete, true);
+  assert.equal(capped.total, 99);
+  assert.deepEqual(capped.routes[0], solved.path);
+
+  // Big board: the raw search cannot even finish one route in the budget, so
+  // the extra variants come from the strip template. The template stays
+  // first, every listed route is a verified traversal, and the total is an
+  // explicit lower bound.
+  const big = solveBoard(13, 13, { ratio });
+  assert.equal(big.status, "solved");
+  const enumeration = enumerateCornerRoutes(13, 13, {
+    ratio,
+    seeds: [big.path],
+    timeLimitMs: 1200,
+  });
+  assert.equal(enumeration.valid, true);
+  assert.equal(enumeration.complete, false);
+  assert.ok(
+    enumeration.routes.length >= 3,
+    "template, its turn and strip variants",
+  );
+  assert.deepEqual(enumeration.routes[0], big.path);
+  for (const path of enumeration.routes)
+    assert.equal(verifyRoute(13, 13, path, big.quota).valid, true);
+  assert.ok(enumeration.total >= enumeration.routes.length);
 });
 
 test("every offered board has at least one verified border finish", () => {

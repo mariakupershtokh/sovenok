@@ -335,16 +335,17 @@ export const PATTERNS = {
   DHDV: [[1, 1], [-1, 0], [1, -1], [0, -1]],
 };
 
-function constructStrips(columns, rows, quota, deadline) {
-  if (performance.now() >= deadline) return null;
-  const stripCount = Math.floor(columns / 2),
-    tail = columns % 2;
-  if (!stripCount || rows < 2) return null;
+// Feasible strip allocations, scanned exactly like constructStrips does:
+// `through` counts descending with the parity fix, `hdCaps` descending. The
+// first entry is the allocation the template route uses.
+function stripAllocations(columns, rows, quota) {
+  const stripCount = Math.floor(columns / 2), tail = columns % 2;
+  if (!stripCount || rows < 2) return [];
   const evenRows = rows % 2 === 0;
   const blocksPerStrip = Math.floor((rows - 1) / 2);
   const bridges = stripCount - 1 + tail;
-  let allocation;
-  for (let through = stripCount; through >= 0 && !allocation; through--) {
+  const allocations = [];
+  for (let through = stripCount; through >= 0; through--) {
     if (through % 2 !== 1 - tail) continue;
     const returns = stripCount - through;
     for (let hdCaps = evenRows ? through : 0; hdCaps >= 0; hdCaps--) {
@@ -363,17 +364,28 @@ function constructStrips(columns, rows, quota, deadline) {
       )
         continue;
       const hd = quota.V >= quota.D ? minHd : maxHd;
-      allocation = {
+      allocations.push({
         through,
         hdCaps,
         HVHV: horizontalBlocks - hd,
         HDHD: hd,
         VDVD: vd,
         laceDiagonals: diagonalPairs - hd,
-      };
-      break;
+      });
     }
   }
+  return allocations;
+}
+
+function constructStrips(columns, rows, quota, deadline) {
+  if (performance.now() >= deadline) return null;
+  const stripCount = Math.floor(columns / 2),
+    tail = columns % 2;
+  if (!stripCount || rows < 2) return null;
+  const evenRows = rows % 2 === 0;
+  const blocksPerStrip = Math.floor((rows - 1) / 2);
+  const bridges = stripCount - 1 + tail;
+  const allocation = stripAllocations(columns, rows, quota)[0];
   if (!allocation) return null;
   const path = [],
     segments = [],
@@ -457,6 +469,220 @@ function constructStrips(columns, rows, quota, deadline) {
     });
   }
   return { path, segments };
+}
+
+// Lazy lexicographic combinations of k indices out of n; null when exhausted.
+function makeCombinationIter(n, k) {
+  if (k > n) return null;
+  const index = Array.from({ length: k }, (_, i) => i);
+  let started = false;
+  return () => {
+    if (!started) {
+      started = true;
+      return index.slice();
+    }
+    for (let i = k - 1; i >= 0; i--) {
+      if (index[i] < n - k + i) {
+        index[i]++;
+        for (let j = i + 1; j < k; j++) index[j] = index[j - 1] + 1;
+        return index.slice();
+      }
+    }
+    return null;
+  };
+}
+
+// Builds a strip route from an explicit plan: which slabs are lace, the block
+// pattern sequence for through slabs, the exit pattern per through slab and
+// the diagonal-pair count per lace slab. Returns null when the plan is not
+// geometrically continuous; the caller re-checks every result with
+// verifyRoute anyway, so an invalid plan can never reach the interface.
+function buildStripsPlan(columns, rows, allocation, plan) {
+  const stripCount = Math.floor(columns / 2), tail = columns % 2;
+  const evenRows = rows % 2 === 0;
+  const blocksPerStrip = Math.floor((rows - 1) / 2);
+  const path = [];
+  let flipped = false;
+  let blockIndex = 0, capIndex = 0, laceIndex = 0;
+  for (let strip = 0; strip < stripCount; strip++) {
+    const baseX = strip * 2;
+    const local = [{ x: 0, y: 0 }];
+    const add = (dx, dy) => {
+      const previous = local.at(-1);
+      local.push({ x: previous.x + dx, y: previous.y + dy });
+    };
+    if (!plan.lace[strip]) {
+      for (let block = 0; block < blocksPerStrip; block++) {
+        const pattern = plan.blocks[blockIndex++];
+        for (const [dx, dy] of PATTERNS[pattern]) add(dx, dy);
+      }
+      if (evenRows) {
+        for (const [dx, dy] of PATTERNS[plan.caps[capIndex++]].slice(0, 3))
+          add(dx, dy);
+      } else {
+        add(1, 0);
+      }
+    } else {
+      const pairs = plan.lacePairs[laceIndex++];
+      const verticals = rows - 1 - pairs;
+      for (let i = 0; i < pairs; i++) add(local.at(-1).x === 0 ? 1 : -1, 1);
+      for (let i = 0; i < verticals; i++) add(0, 1);
+      add(local.at(-1).x === 0 ? 1 : -1, 0);
+      for (let i = 0; i < verticals; i++) add(0, -1);
+      for (let i = 0; i < pairs; i++) add(local.at(-1).x === 0 ? 1 : -1, -1);
+    }
+    const global = local.map(({ x, y }) => ({
+      x: baseX + x,
+      y: flipped ? rows - 1 - y : y,
+    }));
+    // Slabs are entered through a horizontal bridge from the previous cell.
+    const previous = path.at(-1);
+    if (
+      previous &&
+      (global[0].x - previous.x !== 1 || global[0].y !== previous.y)
+    )
+      return null;
+    path.push(...global);
+    if (!plan.lace[strip]) flipped = !flipped;
+  }
+  const last = path.at(-1);
+  if (tail) {
+    // The final column starts at the bottom row, so the last slab has to
+    // exit on it; the column itself ends in the top-right corner.
+    if (last.x !== columns - 2 || last.y !== 0) return null;
+    for (let y = 0; y < rows; y++) path.push({ x: columns - 1, y });
+  } else if (last.x !== columns - 1 || last.y !== rows - 1) {
+    return null;
+  }
+  return path;
+}
+
+// Deterministic generator of alternative strip routes: the same allocation
+// math as the template, but with different lace-slab positions, lace diagonal
+// splits, block pattern orders and exit caps. Candidates are capped per
+// family so the pool mixes all families, and generation stops at the deadline
+// or when the storage limit is reached.
+function collectStripVariants(columns, rows, quota, deadline, tryAdd) {
+  const stripCount = Math.floor(columns / 2);
+  if (!stripCount || rows < 2) return;
+  const evenRows = rows % 2 === 0;
+  const blocksPerStrip = Math.floor((rows - 1) / 2);
+  const families = [];
+  for (const allocation of stripAllocations(columns, rows, quota)) {
+    const throughBlocks = allocation.through * blocksPerStrip;
+    if (allocation.HVHV + allocation.HDHD + allocation.VDVD !== throughBlocks)
+      continue;
+    // Lace slabs at the very end reproduce the template layout; the remaining
+    // combinations come in lexicographic order.
+    const returns = stripCount - allocation.through;
+    const laceCombos = [];
+    const templateCombo = Array.from(
+      { length: returns },
+      (_, i) => stripCount - returns + i,
+    );
+    laceCombos.push(templateCombo);
+    const laceIter = makeCombinationIter(stripCount, returns);
+    if (laceIter) {
+      let combo;
+      while ((combo = laceIter()) !== null && laceCombos.length < 4) {
+        if (combo.some((value, i) => value !== templateCombo[i]))
+          laceCombos.push(combo);
+      }
+    }
+    // Split the lace diagonal pairs over the lace slabs; the greedy split of
+    // the template comes first.
+    const pairComps = [];
+    {
+      const greedy = [];
+      let left = allocation.laceDiagonals;
+      for (let i = 0; i < returns; i++) {
+        const take = Math.min(rows - 1, left);
+        greedy.push(take);
+        left -= take;
+      }
+      pairComps.push(greedy);
+      const rec = (slots, left, prefix) => {
+        if (pairComps.length >= 2 || performance.now() >= deadline) return;
+        if (slots === 0) {
+          if (left === 0 && prefix.some((value, i) => value !== greedy[i]))
+            pairComps.push(prefix);
+          return;
+        }
+        for (let take = Math.min(rows - 1, left); take >= 0; take--) {
+          if (performance.now() >= deadline) return;
+          rec(slots - 1, left - take, [...prefix, take]);
+          if (pairComps.length >= 2) return;
+        }
+      };
+      rec(returns, allocation.laceDiagonals, []);
+    }
+    // Exit patterns for even heights: the template puts all HDHH caps first.
+    const capMasks = [];
+    if (evenRows) {
+      const first = Array.from({ length: allocation.through }, (_, i) =>
+        i < allocation.hdCaps ? "HDHH" : "VDVH",
+      );
+      capMasks.push(first);
+      if (allocation.hdCaps > 0 && allocation.hdCaps < allocation.through) {
+        const shifted = Array.from({ length: allocation.through }, (_, i) =>
+          i === allocation.through - 1 && i < allocation.hdCaps
+            ? "VDVH"
+            : i < allocation.hdCaps
+              ? "HDHH"
+              : i === allocation.hdCaps
+                ? "HDHH"
+                : "VDVH",
+        );
+        capMasks.push(shifted);
+      }
+    } else {
+      capMasks.push([]);
+    }
+    for (const lace of laceCombos)
+      for (const lacePairs of pairComps)
+        for (const caps of capMasks)
+          families.push({
+            allocation,
+            lace: Array.from({ length: stripCount }, (_, i) => lace.includes(i)),
+            lacePairs,
+            caps,
+          });
+  }
+  // Round-robin over the families; each round takes the next block
+  // arrangement so the pool mixes families and block orders.
+  const iters = families.map(({ allocation }) =>
+    makeCombinationIter(
+      allocation.through * blocksPerStrip,
+      allocation.HVHV,
+    ),
+  );
+  for (let round = 0; ; round++) {
+    if (performance.now() >= deadline) return;
+    let progressed = false;
+    for (let f = 0; f < families.length; f++) {
+      if (performance.now() >= deadline) return;
+      const next = iters[f] ? iters[f]() : null;
+      if (!next) continue;
+      progressed = true;
+      const { allocation, lace, lacePairs, caps } = families[f];
+      const blocks = Array.from(
+        { length: allocation.through * blocksPerStrip },
+        () => "VDVD",
+      );
+      for (const index of next) blocks[index] = "HVHV";
+      let placed = 0;
+      for (let index = 0; index < blocks.length && placed < allocation.HDHD; index++)
+        if (blocks[index] === "VDVD") {
+          blocks[index] = "HDHD";
+          placed++;
+        }
+      const plan = { lace, lacePairs, caps, blocks };
+      const path = buildStripsPlan(columns, rows, allocation, plan);
+      if (!path) continue;
+      if (tryAdd(path)) return;
+    }
+    if (!progressed) return;
+  }
 }
 
 // The two-row band is the key to zero-horizontal boards. With only vertical
@@ -1413,7 +1639,7 @@ export function findCornerRatioSuggestions(
 export function enumerateCornerRoutes(
   columns,
   rows,
-  { ratio = DEFAULT_RATIO, limit = 200, timeLimitMs = 1500 } = {},
+  { ratio = DEFAULT_RATIO, limit = 200, timeLimitMs = 1500, seeds = [] } = {},
 ) {
   const checkedRatio = validateRatio(ratio);
   if (!checkedRatio.valid)
@@ -1445,28 +1671,102 @@ export function enumerateCornerRoutes(
   const quota = validation.quota;
   const size = columns * rows;
   const finish = size - 1;
-  const path = [0];
-  const seen = new Uint8Array(size);
-  seen[0] = 1;
-  const used = { H: 0, D: 0, V: 0 };
+  const signatureOf = (path) =>
+    path.map((cell) => (cell.y * columns + cell.x)).join(";");
+  const seen = new Set();
   const routes = [];
-  const deadline = performance.now() + timeLimitMs;
-  let complete = true;
   let total = 0;
+  // Registers one distinct traversal. Returns true when the storage limit is
+  // reached, so generators can stop early; the exact count keeps growing
+  // regardless of the limit.
+  const tryAdd = (path) => {
+    const signature = signatureOf(path);
+    if (!seen.has(signature)) {
+      seen.add(signature);
+      total++;
+      if (routes.length < limit) routes.push(path);
+    }
+    return routes.length >= limit;
+  };
+  const deadline = performance.now() + timeLimitMs;
+  // Seeds: the route the solver drew first stays the main variant. Its
+  // 180° turn (rotation plus reversal) preserves every move count and is a
+  // free extra variant whenever the route is not centrally symmetric.
+  for (const seed of Array.isArray(seeds) ? seeds : []) {
+    if (!Array.isArray(seed) || seed.length !== size) continue;
+    if (!verifyRoute(columns, rows, seed, quota).valid) continue;
+    if (tryAdd(seed)) break;
+    const turned = seed
+      .slice()
+      .reverse()
+      .map(({ x, y }) => ({ x: columns - 1 - x, y: rows - 1 - y }));
+    // Rotation plus reversal preserves every move count, but the copy is
+    // verified like everything else before it enters the list.
+    if (verifyRoute(columns, rows, turned, quota).valid && tryAdd(turned))
+      break;
+  }
+  // Extra variants from the strip template: same allocation, other lace-slab
+  // positions, lace diagonal splits, block orders and exit caps. Every
+  // candidate is verified before it enters the list.
+  collectStripVariants(
+    columns,
+    rows,
+    quota,
+    Math.min(deadline, performance.now() + timeLimitMs * 0.6),
+    tryAdd,
+  );
+  // Exhaustive search for the exact total. Prunes: the finish may only be
+  // entered last, horizontal and vertical distances to the finish must be
+  // covered by matching move types with matching parity, and the unvisited
+  // cells must stay connected. complete=false means the budget ran out and
+  // total is an honest lower bound.
+  const path = [0];
+  const seenCells = new Uint8Array(size);
+  seenCells[0] = 1;
+  const used = { H: 0, D: 0, V: 0 };
+  let complete = true;
+  const connected = (from, remaining) => {
+    const mark = new Uint8Array(size);
+    const stack = [from];
+    mark[from] = 1;
+    let count = 1;
+    while (stack.length) {
+      const cell = stack.pop();
+      const x = cell % columns;
+      const y = (cell - x) / columns;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || nx >= columns || ny < 0 || ny >= rows) continue;
+          const next = ny * columns + nx;
+          if (seenCells[next] || mark[next]) continue;
+          mark[next] = 1;
+          count++;
+          stack.push(next);
+        }
+    }
+    return count === remaining;
+  };
   const walk = (cell) => {
     if (performance.now() > deadline) {
       complete = false;
       return;
     }
     if (cell === finish) {
-      total++;
-      if (routes.length < limit)
-        routes.push(
-          path.map((index) => ({
-            x: index % columns,
-            y: Math.floor(index / columns),
-          })),
-        );
+      const signature = path.join(";");
+      if (!seen.has(signature)) {
+        seen.add(signature);
+        total++;
+        if (routes.length < limit)
+          routes.push(
+            path.map((index) => ({
+              x: index % columns,
+              y: Math.floor(index / columns),
+            })),
+          );
+      }
       return;
     }
     const x = cell % columns;
@@ -1483,7 +1783,7 @@ export function enumerateCornerRoutes(
         const ny = y + dy;
         if (nx < 0 || nx >= columns || ny < 0 || ny >= rows) continue;
         const next = ny * columns + nx;
-        if (seen[next]) continue;
+        if (seenCells[next]) continue;
         // The finish may only be entered as the very last cell.
         if (next === finish && path.length + 1 !== size) continue;
         const kind = dx && dy ? "D" : dx ? "H" : "V";
@@ -1499,13 +1799,17 @@ export function enumerateCornerRoutes(
         const toY = Math.abs(rows - 1 - ny);
         if (toX > left.H + left.D || (toX - left.H - left.D) % 2) continue;
         if (toY > left.V + left.D || (toY - left.V - left.D) % 2) continue;
-        seen[next] = 1;
+        // The unvisited cells must form one region reachable from the next
+        // cell, otherwise no continuation can pick them all up.
+        const rest = size - path.length;
+        if (rest > 1 && !connected(next, rest)) continue;
+        seenCells[next] = 1;
         path.push(next);
         used[kind]++;
         walk(next);
         used[kind]--;
         path.pop();
-        seen[next] = 0;
+        seenCells[next] = 0;
         if (!complete) return;
       }
   };
@@ -1523,6 +1827,7 @@ export function enumerateCornerRoutes(
   const pool = routes.splice(0, routes.length);
   const ordered = [];
   if (pool.length) {
+    // The first stored route is the solver's template; keep it in front.
     ordered.push(pool.shift());
     while (pool.length) {
       let best = 0;

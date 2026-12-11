@@ -29,6 +29,7 @@ self.onmessage = ({ data }) => {
         ...enumerateCornerRoutes(data.columns, data.rows, {
           ratio: data.ratio,
           limit: data.limit,
+          seeds: data.seeds,
         }),
       });
       return;

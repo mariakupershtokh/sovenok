@@ -403,9 +403,11 @@ function showRoute(index) {
   updateRouteNav();
 }
 
-// Flip-through is offered only when the exact number of traversals is known
-// and small: the worker enumerates every route and reports complete = false
-// as soon as there are more than 20 of them or the time budget runs out.
+// Flip-through is offered for any board with at least one traversal. The
+// solver's route is sent along as a seed: the enumerator keeps it first (the
+// main variant), adds its 180° turn and extra verified strip variants, and
+// reports complete = false with a lower-bound total when the exact count does
+// not fit into the time budget.
 function requestRouteEnumeration() {
   const key = `${columns}x${rows}:${ratio.H}:${ratio.D}:${ratio.V}`;
   if (routeEnumKey === key) return;
@@ -458,6 +460,7 @@ function requestRouteEnumeration() {
     columns,
     rows,
     ratio,
+    seeds: solution && solution.path ? [solution.path] : [],
   });
 }
 
