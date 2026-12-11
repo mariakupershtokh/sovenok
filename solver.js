@@ -271,6 +271,25 @@ export function validateDimensions(
     quota.D >= 7
   )
     return fail(`При b = 4 и ровно двух возвратах влево (H + D = a + 3 = ${columns + 3}) диагоналей не больше шести — транспонированный вариант предыдущего правила. Задано D = ${quota.D}.`);
+  // Item 14: without diagonals the H : V layout law is exact and proven —
+  // the return budget, the parity of returns and the streets bound close
+  // every remaining diagonal-free gap.
+  if (topRight && quota.D === 0) {
+    const l = (quota.H - (columns - 1)) / 2;
+    const d = (quota.V - (rows - 1)) / 2;
+    if (columns % 2 === 1 && l % 2 === 1)
+      return fail(`Без диагоналей при нечётном a возвраты влево l = (H − (a − 1)) / 2 = ${l} должны быть чётными (инвариант площади, пункт 14). Задано H = ${quota.H}.`);
+    if (rows % 2 === 1 && d % 2 === 1)
+      return fail(`Без диагоналей при нечётном b спуски d = (V − (b − 1)) / 2 = ${d} должны быть чётными (инвариант площади, пункт 14). Задано V = ${quota.V}.`);
+    if (columns % 2 === 0 && l % 2 === 1 && rows % 4 !== 3)
+      return fail(`Без диагоналей при чётном a возвраты влево нечётны только при b ≡ 3 (mod 4); здесь b = ${rows}, поэтому l = (H − (a − 1)) / 2 = ${l} должно быть чётным (пункт 14). Задано H = ${quota.H}.`);
+    if (rows % 2 === 0 && d % 2 === 1 && columns % 4 !== 3)
+      return fail(`Без диагоналей при чётном b спуски d = (V − (b − 1)) / 2 = ${d} нечётны только при a ≡ 3 (mod 4); здесь a = ${columns}, поэтому d должно быть чётным (пункт 14). Задано V = ${quota.V}.`);
+    if (columns % 2 === 0 && d > (rows - 1) * (columns - 2) / 2)
+      return fail(`Без диагоналей при чётном a каждая из b − 1 улиц между строками пересекается нечётно и не более a − 1 раз: 2d + (b − 1) ≤ (b − 1)(a − 1), откуда d ≤ (b − 1)(a − 2) / 2 = ${(rows - 1) * (columns - 2) / 2} (правило улиц, пункт 14). Задано d = ${d}.`);
+    if (rows % 2 === 0 && l > (columns - 1) * (rows - 2) / 2)
+      return fail(`Без диагоналей при чётном b каждая из a − 1 улиц между столбцами пересекается нечётно и не более b − 1 раз: 2l + (a − 1) ≤ (a − 1)(b − 1), откуда l ≤ (a − 1)(b − 2) / 2 = ${(columns - 1) * (rows - 2) / 2} (правило улиц, пункт 14). Задано l = ${l}.`);
+  }
   if (
     quota.H > (columns - 1) * rows ||
     quota.V > columns * (rows - 1) ||

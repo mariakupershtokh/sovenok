@@ -1242,6 +1242,48 @@ test("two downs on a 4-column board force D <= 6", () => {
   }
 });
 
+test("diagonal-free quotas obey the item 14 law", () => {
+  // The proven H : V law (parity of returns, streets bound) closes every
+  // remaining D = 0 false pass.
+  for (const [columns, rows, quota, reason] of [
+    [4, 5, { H: 3, D: 0, V: 16 }, /H \+ 2D ≥ a \+ b − 2/],
+    [4, 5, { H: 9, D: 0, V: 10 }, /чётным/],
+    [4, 5, { H: 13, D: 0, V: 6 }, /чётным/],
+    [4, 7, { H: 3, D: 0, V: 24 }, /H \+ 2D ≥ a \+ b − 2/],
+    [4, 7, { H: 7, D: 0, V: 20 }, /H \+ 2D ≥ a \+ b − 2/],
+    [4, 7, { H: 11, D: 0, V: 16 }, /чётным/],
+    [4, 7, { H: 15, D: 0, V: 12 }, /чётным/],
+    [4, 7, { H: 19, D: 0, V: 8 }, /чётным/],
+    [5, 5, { H: 6, D: 0, V: 18 }, /чётными/],
+    [5, 5, { H: 10, D: 0, V: 14 }, /чётными/],
+    [5, 5, { H: 14, D: 0, V: 10 }, /чётными/],
+    [5, 5, { H: 18, D: 0, V: 6 }, /чётными/],
+    [3, 5, { H: 4, D: 0, V: 10 }, /чётными/],
+    [3, 7, { H: 4, D: 0, V: 16 }, /чётными/],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(validation.valid, false, `${columns}x${rows}: ${JSON.stringify(quota)}`);
+    assert.match(validation.message, reason);
+  }
+  // Real diagonal-free quotas keep their equality cases and stay legal.
+  for (const [columns, rows, quota] of [
+    [4, 5, { H: 7, D: 0, V: 12 }],
+    [4, 5, { H: 15, D: 0, V: 4 }],
+    [4, 7, { H: 9, D: 0, V: 18 }],
+    [4, 7, { H: 21, D: 0, V: 6 }],
+    [3, 4, { H: 2, D: 0, V: 9 }],
+    [3, 4, { H: 6, D: 0, V: 5 }],
+    [5, 4, { H: 4, D: 0, V: 15 }],
+  ]) {
+    const validation = validateDimensions(columns, rows, quota);
+    assert.equal(
+      validation.valid,
+      true,
+      `${columns}x${rows}: ${JSON.stringify(quota)}`,
+    );
+  }
+});
+
 test("every offered board has at least one verified border finish", () => {
   // Board choice (still available through the solver) enters each board through
   // its finish list, so a board may only be offered when at least one border
